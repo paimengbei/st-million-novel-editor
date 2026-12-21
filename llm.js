@@ -1,4 +1,4 @@
-// llm.js - 酒馆破甲预设桥接 + 副API + 防拒答与清洗引擎
+// llm.js - 酒馆破甲预设桥接 + 便宜副API + 一句话导演规划与自动记账引擎 (v0.2.0)
 
 export class RefusalOrError extends Error {
     constructor(message, isRefusal = false) {
@@ -23,10 +23,6 @@ export function getSTContext() {
     return window.SillyTavern?.getContext?.() || {};
 }
 
-/**
- * Extract active SillyTavern Chat Completion preset system/jailbreak prompts & trailing prefill
- * (Used when engine === 'st_raw' and user enables 'inheritSTPreset')
- */
 export function extractActiveSTPreset() {
     try {
         const ctx = getSTContext();
@@ -38,7 +34,6 @@ export function extractActiveSTPreset() {
             if (p && p.identifier) promptMap.set(p.identifier, p);
         }
 
-        // Find active prompt order (character_id 100001 is global default in ST)
         let orderList = null;
         if (Array.isArray(oai.prompt_order)) {
             const found = oai.prompt_order.find((x) => x.character_id === 100001) || oai.prompt_order[0];
@@ -80,9 +75,6 @@ export function extractActiveSTPreset() {
     }
 }
 
-/**
- * Clean AI output: remove <think>...</think>, markdown code blocks, custom regex
- */
 export function cleanAIOutput(rawText, settings = {}) {
     let text = String(rawText || '').trim();
 
@@ -93,7 +85,7 @@ export function cleanAIOutput(rawText, settings = {}) {
     }
 
     if (settings.stripCodeFences !== false) {
-        text = text.replace(/^```(?:txt|text|markdown|md|novel)?\s*\n?/i, '');
+        text = text.replace(/^```(?:txt|text|markdown|md|novel|json)?\s*\n?/i, '');
         text = text.replace(/\n?```\s*$/i, '');
     }
 
@@ -112,9 +104,6 @@ export function cleanAIOutput(rawText, settings = {}) {
     return text.trim();
 }
 
-/**
- * Detect refusal or empty/broken response
- */
 export function checkRefusalOrBroken(text, minExpectedChars = 15, enableRefusalGuard = true) {
     if (!text || text.trim().length < minExpectedChars) {
         return { bad: true, isRefusal: false, reason: `返回内容过短（仅 ${(text || '').trim().length} 字）` };
@@ -131,16 +120,37 @@ export function checkRefusalOrBroken(text, minExpectedChars = 15, enableRefusalG
 }
 
 /**
- * Call SillyTavern's native generateQuietPrompt (Uses 100% of current ST Jailbreak & Style Preset!)
+ * Safely parse a JSON object or array from noisy LLM text
  */
+export function extractJsonFromText(rawText, expectArray = false) {
+    const cleaned = String(rawText || '')
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '')
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+
+    try {
+        return JSON.parse(cleaned);
+    } catch { /* try substring extraction */ }
+
+    const pattern = expectArray ? /\[[\s\S]*\]/ : /\{[\s\S]*\}/;
+    const m = cleaned.match(pattern);
+    if (!m) return null;
+    try {
+        return JSON.parse(m[0]);
+    } catch {
+        return null;
+    }
+}
+
 async function callSTQuiet(prompt, responseLength) {
     const ctx = getSTContext();
     const fn = ctx.generateQuietPrompt;
     if (typeof fn !== 'function') {
-        throw new Error('当前酒馆版本未暴露 generateQuietPrompt 接口，请升级酒馆或切换其他引擎。');
+        throw new Error('当前酒馆版本未暴露 generateQuietPrompt 接口，请升级或切换其他引擎。');
     }
 
-    // Compatibility: ST 1.13+ uses options object (fn.length <= 1), legacy uses positional args (fn.length >= 2)
     if (fn.length >= 2) {
         return await fn(prompt, false, true);
     }
@@ -152,9 +162,6 @@ async function callSTQuiet(prompt, responseLength) {
     });
 }
 
-/**
- * Call SillyTavern's native generateRaw (Skips chat history, optional ST preset extraction + Prefill)
- */
 async function callSTRaw(prompt, systemPrompt, prefill, responseLength) {
     const ctx = getSTContext();
     const fn = ctx.generateRaw;
@@ -174,9 +181,6 @@ async function callSTRaw(prompt, systemPrompt, prefill, responseLength) {
     });
 }
 
-/**
- * Call OpenAI-compatible Custom / Secondary API
- */
 export async function callOpenAICompatible(apiConfig, messages, maxTokens = 6000) {
     const baseUrl = (apiConfig.url || '').trim().replace(/\/+$/, '');
     const apiKey = (apiConfig.key || '').trim();
@@ -238,20 +242,18 @@ export async function fetchOpenAIModels(apiConfig) {
     return list.sort();
 }
 
-/**
- * Unified generation wrapper with retries & refusal guard
- */
 export async function runGeneration({
-    engine = 'st_quiet', // st_quiet | st_raw | secondary_api | main_custom_api
+    engine = 'st_quiet',
     systemPrompt = '',
     userPrompt = '',
     prefill = '',
     settings = {},
     minExpectedChars = 15,
+    skipCleanCustomRegex = false,
     onRetry = null,
 }) {
     const maxRetries = Math.max(0, Number(settings.maxRetries ?? 2));
-    const maxTokens = Number(settings.maxTokens || 6000);
+    const maxTokens = Number(settings.maxTokens || 8000);
     let lastError = null;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -288,7 +290,10 @@ export async function runGeneration({
                 rawResult = await callOpenAICompatible(apiCfg || {}, messages, apiCfg?.maxTokens || maxTokens);
             }
 
-            const cleaned = cleanAIOutput(rawResult, settings);
+            const cleanOpts = skipCleanCustomRegex
+                ? { ...settings, customCleanRegex: '' }
+                : settings;
+            const cleaned = cleanAIOutput(rawResult, cleanOpts);
             const check = checkRefusalOrBroken(cleaned, minExpectedChars, settings.enableRefusalGuard !== false);
             if (check.bad) {
                 throw new RefusalOrError(check.reason, check.isRefusal);
@@ -308,6 +313,16 @@ export async function runGeneration({
 
 // ==================== Prompt Builders ====================
 
+export function formatEntityForPrompt(e) {
+    const orig = (e.originalName || '').trim();
+    const cur = (e.name || '').trim();
+    const aliasStr = e.aliases ? `（原/现别名：${e.aliases}）` : '';
+    if (orig && cur && orig !== cur) {
+        return `- [${e.category || '设定'}] 【原名「${orig}」→ 魔改新名「${cur}」】${aliasStr}：${e.description}`;
+    }
+    return `- [${e.category || '设定'}] ${cur || orig}${aliasStr}：${e.description}`;
+}
+
 export function buildRewritePrompt({
     bookTitle,
     chapterIndex,
@@ -323,44 +338,115 @@ export function buildRewritePrompt({
 }) {
     const sections = [];
 
-    sections.push(`【当前任务】你正在协助修改长篇小说《${bookTitle}》的第 ${chapterIndex} 章《${chapterTitle}》${isPartial ? '（局部选中片段）' : '（完整章节）'}。`);
+    sections.push(`【当前任务】你正在协助魔改/重写长篇小说《${bookTitle}》的第 ${chapterIndex} 章《${chapterTitle}》${isPartial ? '（局部选中片段）' : '（完整章节）'}。`);
 
     if (globalDirective && globalDirective.trim()) {
-        sections.push(`【全书魔改铁律 / 全局设定（最高优先级，绝不可违背）】\n${globalDirective.trim()}`);
+        sections.push(`【全书魔改宪章 / 铁律（最高优先级，全书必须严格一致、合乎逻辑，绝不可违背）】\n${globalDirective.trim()}`);
     }
 
     if (entities.length > 0) {
-        const entLines = entities.map((e) => `- [${e.category || '设定'}] ${e.name}${e.aliases ? `（别名：${e.aliases}）` : ''}：${e.description}`).join('\n');
-        sections.push(`【本章关联人物与设定台账（必须严格保持人设与设定一致）】\n${entLines}`);
+        const entLines = entities.map(formatEntityForPrompt).join('\n');
+        sections.push(`【原书→魔改新设定动态对照账本（若原文出现下列原名/称谓，必须无缝替换为魔改后的新名、新性别与最新人设状态）】\n${entLines}`);
     }
 
     if (prevSummaries.length > 0) {
-        sections.push(`【前文剧情摘要】\n${prevSummaries.join('\n')}`);
+        sections.push(`【前文（改写后新版）剧情摘要】\n${prevSummaries.join('\n')}`);
     }
 
     if (prevTail && prevTail.trim()) {
-        sections.push(`【上一章末尾衔接参考（请自然承接，不要重复写这段内容）】\n${prevTail.trim()}`);
+        sections.push(`【上一章（改写后新版）末尾衔接参考（请自然承接情绪与剧情，不要重复复述这段）】\n${prevTail.trim()}`);
     }
 
     if (presetPrompt && presetPrompt.trim()) {
-        sections.push(`【改写模板要求】\n${presetPrompt.trim()}`);
+        sections.push(`【改写文风模板要求】\n${presetPrompt.trim()}`);
     }
 
     if (highPriorityRequirement && highPriorityRequirement.trim()) {
-        sections.push(`【本次高优先级具体修改指令（若与模板冲突，以此处为准）】\n${highPriorityRequirement.trim()}`);
+        sections.push(`【本次高优先级核心指令（若与模板冲突，以此处为准）】\n${highPriorityRequirement.trim()}`);
     }
 
-    sections.push(`【待修改原文】\n${originalText}`);
+    sections.push(`【待修改原文章节】\n${originalText}`);
 
     sections.push(
         `【输出铁律】\n` +
-        `1. 直接输出修改后的小说正文，绝对不要输出任何开场白、解释说明、修改总结或章节标题外的多余废话。\n` +
-        `2. 严格保留中文小说段落排版与沉浸感，服从上述所有修改指令与当前文风设定。`
+        `1. 直接输出修改后的完整小说正文，绝对不要输出任何开场白、解释说明、修改总结或“以下是修改后的内容”等废话。\n` +
+        `2. 严格保持中文小说段落排版与沉浸感，确保与【全书魔改宪章】【对照账本】【前文摘要】逻辑高度自洽、自然合理。`
     );
 
     return {
-        systemPrompt: '你是顶级长篇小说改写与文风精修专家。请严格服从用户给出的全书铁律、设定台账和具体修改指令，直接输出高质量的小说正文。',
+        systemPrompt: '你是顶级长篇小说全书魔改总编与文风精修专家。请严格服从全书魔改宪章、动态对照账本与修改指令，直接输出高质量、逻辑自洽的小说正文。',
         userPrompt: sections.join('\n\n'),
+    };
+}
+
+/**
+ * Stage 1 of Auto-Director: Turn ONE user sentence into a full-book Charter + Strategy + Initial Mappings
+ */
+export function buildDirectorPlanPrompt(bookTitle, totalChapters, sampleText, userWish) {
+    return {
+        systemPrompt: '你是长篇小说全书重构总导演。你只输出合法的 JSON 对象，不输出任何多余文字或解释。',
+        userPrompt:
+            `用户想对长篇小说《${bookTitle}》（共 ${totalChapters} 章）执行全书自动魔改，用户的原始一句话需求如下：\n` +
+            `「${userWish}」\n\n` +
+            `以下是原书开篇片段样本，供你了解原书题材、世界观、主角及开局人物：\n` +
+            `${sampleText || '（暂无样本）'}\n\n` +
+            `请你制定可直接用于全书逐章执行的《全书魔改方案》，严格按以下 JSON 格式返回：\n` +
+            `{\n` +
+            `  "mode": "full 或 targeted（全员性转、全文换文风、改成官能小说等影响几乎每一章的选 full；只改特定配角命运或特定支线事件的选 targeted）",\n` +
+            `  "reason": "用一句话说明选择 full 还是 targeted 的原因",\n` +
+            `  "charter": "完整的《全书魔改宪章》（300~700字，分条写清楚：1.核心世界观如何自圆其说且合乎逻辑；2.人物改写与称谓/性转命名铁律；3.文风基调、尺度与剧情改写原则；4.绝对禁止出现的违和点）",\n` +
+            `  "keywords": ["仅当 mode 为 targeted 时必填：用于全书精准定位关联章节的 3~12 个关键词/人名/别名；full 模式填 []"],\n` +
+            `  "initialEntities": [\n` +
+            `    {\n` +
+            `      "originalName": "样本中出现的原书人物或核心概念原名",\n` +
+            `      "name": "魔改后的对应新名（如未改名则填原名）",\n` +
+            `      "category": "人物|势力|物品|地点|世界观",\n` +
+            `      "aliases": "原称谓、新称谓逗号分隔",\n` +
+            `      "description": "魔改后的性别、身份、性格与核心设定（40~100字）",\n` +
+            `      "alwaysInject": true\n` +
+            `    }\n` +
+            `  ]\n` +
+            `}`,
+    };
+}
+
+/**
+ * Stage 3 of Auto-Director: Single cheap secondary-API call after EACH rewritten chapter
+ * Extracts BOTH the new chapter summary AND Original->New mapping updates to prevent continuity drift!
+ */
+export function buildBookkeepingPrompt(bookTitle, chapterIndex, chapterTitle, originalText, rewrittenText, existingEntities = []) {
+    const existingLines = existingEntities.slice(0, 100).map((e) => {
+        const orig = e.originalName && e.originalName !== e.name ? `${e.originalName}→` : '';
+        return `${orig}${e.name}(${e.category || '人物'})`;
+    }).join('、');
+
+    // Keep prompt compact for ultra-low cost on secondary API
+    const origClip = (originalText || '').slice(0, 4500);
+    const newClip = (rewrittenText || '').slice(0, 5500);
+
+    return {
+        systemPrompt: '你是长篇小说魔改连续性记账员。你只输出合法 JSON 对象，不输出任何多余文字。',
+        userPrompt:
+            `小说《${bookTitle}》第 ${chapterIndex} 章《${chapterTitle}》刚刚完成了 AI 魔改。\n` +
+            `请对比【原章】与【魔改后新章】，完成两项记账工作，确保后续几千章绝不吃设定、不错乱人名与性别：\n` +
+            `1. 撰写 150~250 字的【改后新版剧情摘要】（必须以改后新章为准，记录最新剧情走向、人物亲密/敌对关系变化、伏笔与地点）。\n` +
+            `2. 提取或更新本章出现的重要人物/势力/物品/关键设定对照条目（最多 8 条）。如果某人物发生了性转、改名、身份变动或重大关系突破，务必把 originalName（原书名）和 name（魔改后新名）准确对应！\n` +
+            (existingLines ? `（已有对照账本参考：${existingLines}。已有条目请沿用原名和已定新名，仅在状态/关系发生新变化时更新描述。）\n` : '') +
+            `\n严格按以下 JSON 格式返回：\n` +
+            `{\n` +
+            `  "summary": "改后新版剧情摘要...",\n` +
+            `  "entities": [\n` +
+            `    {\n` +
+            `      "originalName": "原书人名/称谓（若与新名一致也填上）",\n` +
+            `      "name": "改后最新名称",\n` +
+            `      "category": "人物|势力|物品|地点|伏笔",\n` +
+            `      "aliases": "原别名,新别名,原称谓,新称谓",\n` +
+            `      "description": "改后性别、身份、性格、与主角关系及当前状态（50~120字）"\n` +
+            `    }\n` +
+            `  ]\n` +
+            `}\n\n` +
+            `【原章片段】\n${origClip}\n\n` +
+            `【魔改后新章】\n${newClip}`,
     };
 }
 
@@ -381,7 +467,7 @@ export function buildEntityExtractPrompt(bookTitle, chapterIndex, chapterTitle, 
         userPrompt:
             `请从小说《${bookTitle}》第 ${chapterIndex} 章《${chapterTitle}》中提取本章重要或有状态变化的人物、势力、关键物品、重要地点或核心伏笔。${existingHint}\n\n` +
             `严格按以下 JSON 数组格式返回（最多 6 条，如果没有值得记录的则返回 []）：\n` +
-            `[{"name":"名称","category":"人物|势力|物品|地点|伏笔","aliases":"逗号分隔别名","description":"简明设定与当前状态（50-120字）"}]\n\n` +
+            `[{"originalName":"原名","name":"名称","category":"人物|势力|物品|地点|伏笔","aliases":"逗号分隔别名","description":"简明设定与当前状态（50-120字）"}]\n\n` +
             `【本章正文】\n${content}`,
     };
 }

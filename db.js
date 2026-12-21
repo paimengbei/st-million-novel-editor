@@ -1,7 +1,7 @@
-// db.js - IndexedDB 千万字小说本地存储与流式检索引擎
+// db.js - IndexedDB 千万字小说本地存储、对照账本与断点持久化引擎 (v0.2.0)
 
 const DB_NAME = 'ST_NovelForge_DB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise = null;
 
@@ -27,6 +27,10 @@ export function openDB() {
             if (!db.objectStoreNames.contains('entities')) {
                 const store = db.createObjectStore('entities', { keyPath: 'id' });
                 store.createIndex('bookId', 'bookId', { unique: false });
+            }
+            // v0.2.0: Persistent Auto-Director jobs (survives Android WebView / TauriTavern restarts)
+            if (!db.objectStoreNames.contains('director_jobs')) {
+                db.createObjectStore('director_jobs', { keyPath: 'bookId' });
             }
         };
         req.onsuccess = () => resolve(req.result);
@@ -84,7 +88,6 @@ export async function saveBook(book) {
 export async function deleteBook(bookId) {
     const db = await openDB();
 
-    // Delete chapters by cursor in chunks to avoid huge memory usage
     const deleteByBookId = async (storeName) => {
         const tx = db.transaction(storeName, 'readwrite');
         const idx = tx.objectStore(storeName).index('bookId');
@@ -109,8 +112,36 @@ export async function deleteBook(bookId) {
     await deleteByBookId('history');
     await deleteByBookId('entities');
 
+    const txJob = db.transaction('director_jobs', 'readwrite');
+    txJob.objectStore('director_jobs').delete(bookId);
+    await txDone(txJob);
+
     const tx = db.transaction('books', 'readwrite');
     tx.objectStore('books').delete(bookId);
+    await txDone(tx);
+}
+
+// ==================== Director Jobs (Persistent Checkpoints) ====================
+
+export async function getDirectorJob(bookId) {
+    const db = await openDB();
+    const tx = db.transaction('director_jobs', 'readonly');
+    return reqPromise(tx.objectStore('director_jobs').get(bookId));
+}
+
+export async function saveDirectorJob(job) {
+    const db = await openDB();
+    job.updatedAt = Date.now();
+    const tx = db.transaction('director_jobs', 'readwrite');
+    tx.objectStore('director_jobs').put(job);
+    await txDone(tx);
+    return job;
+}
+
+export async function deleteDirectorJob(bookId) {
+    const db = await openDB();
+    const tx = db.transaction('director_jobs', 'readwrite');
+    tx.objectStore('director_jobs').delete(bookId);
     await txDone(tx);
 }
 
@@ -127,7 +158,7 @@ export async function bulkInsertChapters(bookId, chaptersArray, onProgress) {
         const store = tx.objectStore('chapters');
 
         for (let j = 0; j < batch.length; j++) {
-            const idx = i + j + 1; // 1-based chapter index
+            const idx = i + j + 1;
             const ch = batch[j];
             store.put({
                 id: `${bookId}_${idx}`,
@@ -138,7 +169,7 @@ export async function bulkInsertChapters(bookId, chaptersArray, onProgress) {
                 originalContent: ch.content || '',
                 draftContent: '',
                 summary: '',
-                status: 'raw', // raw | draft | edited | error
+                status: 'raw',
                 charCount: (ch.content || '').length,
                 updatedAt: Date.now(),
             });
@@ -148,7 +179,6 @@ export async function bulkInsertChapters(bookId, chaptersArray, onProgress) {
         if (onProgress) {
             onProgress(Math.min(i + BATCH_SIZE, total), total);
         }
-        // Yield to UI thread so mobile browsers stay responsive
         await new Promise((r) => setTimeout(r, 0));
     }
 }
@@ -176,9 +206,6 @@ export async function saveChapter(chapter) {
     return chapter;
 }
 
-/**
- * Paginated metadata list (does NOT keep huge strings in DOM)
- */
 export async function getChapterListPage(bookId, page = 1, pageSize = 50) {
     const db = await openDB();
     const startIdx = (page - 1) * pageSize + 1;
@@ -250,8 +277,9 @@ export async function getBookStats(bookId) {
 
 /**
  * Get previous N chapter summaries + previous chapter tail text
+ * preferDraft: when Auto-Director runs in draft-review mode, chain from prev draft!
  */
-export async function getChapterContext(bookId, currentIndex, prevSummaryCount = 3, tailChars = 500) {
+export async function getChapterContext(bookId, currentIndex, prevSummaryCount = 3, tailChars = 500, preferDraft = false) {
     const summaries = [];
     const start = Math.max(1, currentIndex - prevSummaryCount);
     for (let i = start; i < currentIndex; i++) {
@@ -264,8 +292,9 @@ export async function getChapterContext(bookId, currentIndex, prevSummaryCount =
     let prevTail = '';
     if (currentIndex > 1 && tailChars > 0) {
         const prevCh = await getChapterByIndex(bookId, currentIndex - 1);
-        if (prevCh && prevCh.content) {
-            prevTail = prevCh.content.slice(-tailChars);
+        const body = preferDraft ? (prevCh?.draftContent || prevCh?.content || '') : (prevCh?.content || '');
+        if (body) {
+            prevTail = body.slice(-tailChars);
         }
     }
 
@@ -273,7 +302,25 @@ export async function getChapterContext(bookId, currentIndex, prevSummaryCount =
 }
 
 /**
- * Streaming Full-Text Search across 10M+ characters without RAM explosion
+ * Sample opening chapters so Auto-Director understands the novel's genre/protagonist/style
+ */
+export async function getBookSampleText(bookId, maxChapters = 2, maxCharsTotal = 2200) {
+    const parts = [];
+    let acc = 0;
+    for (let i = 1; i <= maxChapters; i++) {
+        const ch = await getChapterByIndex(bookId, i);
+        if (!ch) break;
+        const remain = maxCharsTotal - acc;
+        if (remain <= 100) break;
+        const slice = (ch.originalContent || ch.content || '').slice(0, remain);
+        parts.push(`【第${ch.index}章 ${ch.title}】\n${slice}`);
+        acc += slice.length;
+    }
+    return parts.join('\n\n');
+}
+
+/**
+ * Streaming Full-Text Search across 10M+ characters
  */
 export async function searchBookFullText(bookId, query, options = {}, onProgress = null) {
     const { useRegex = false, searchTitleOnly = false, maxResults = 500, signal = null } = options;
@@ -290,7 +337,6 @@ export async function searchBookFullText(bookId, query, options = {}, onProgress
     const matches = [];
     let scanned = 0;
 
-    // Scan in chapter index chunks of 200 to allow yielding & cancellation
     const CHUNK = 200;
     for (let start = 1; start <= totalChapters; start += CHUNK) {
         if (signal?.aborted) break;
@@ -377,8 +423,56 @@ export async function searchBookFullText(bookId, query, options = {}, onProgress
 }
 
 /**
- * Stream all chapters sequentially for TXT export
+ * Multi-keyword streaming scan for Auto-Director targeted mode (finds all affected chapter indices)
  */
+export async function scanChaptersByKeywords(bookId, keywords = [], rangeStart = 1, rangeEnd = null, onProgress = null) {
+    const cleanKeywords = keywords.map((k) => String(k || '').trim()).filter((k) => k.length >= 1);
+    if (cleanKeywords.length === 0) return [];
+
+    const db = await openDB();
+    const book = await getBook(bookId);
+    const total = book?.chapterCount || 0;
+    const startCh = Math.max(1, Number(rangeStart) || 1);
+    const endCh = Math.min(total, Number(rangeEnd) || total);
+
+    const lowerKeys = cleanKeywords.map((k) => k.toLowerCase());
+    const hitIndices = [];
+    let scanned = 0;
+    const totalToScan = Math.max(1, endCh - startCh + 1);
+
+    const CHUNK = 200;
+    for (let start = startCh; start <= endCh; start += CHUNK) {
+        const end = Math.min(start + CHUNK - 1, endCh);
+        const tx = db.transaction('chapters', 'readonly');
+        const idx = tx.objectStore('chapters').index('bookIndex');
+        const range = IDBKeyRange.bound([bookId, start], [bookId, end]);
+
+        await new Promise((resolve, reject) => {
+            const req = idx.openCursor(range);
+            req.onsuccess = (e) => {
+                const cursor = e.target.result;
+                if (!cursor) {
+                    resolve();
+                    return;
+                }
+                const ch = cursor.value;
+                scanned++;
+                const hay = `${ch.title || ''}\n${ch.content || ''}`.toLowerCase();
+                if (lowerKeys.some((kw) => hay.includes(kw))) {
+                    hitIndices.push(ch.index);
+                }
+                cursor.continue();
+            };
+            req.onerror = () => reject(req.error);
+        });
+
+        if (onProgress) onProgress(scanned, totalToScan, hitIndices.length);
+        await new Promise((r) => setTimeout(r, 0));
+    }
+
+    return hitIndices;
+}
+
 export async function exportBookChaptersStream(bookId, onChapter) {
     const db = await openDB();
     const book = await getBook(bookId);
@@ -431,7 +525,7 @@ export async function getChapterSnapshots(chapterId) {
     return list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 }
 
-// ==================== Dynamic Entity Bible (设定台账) ====================
+// ==================== Dynamic Entity Bible & Original->New Mapping (动态对照账本) ====================
 
 export async function listEntities(bookId) {
     const db = await openDB();
@@ -458,23 +552,33 @@ export async function deleteEntity(entityId) {
     await txDone(tx);
 }
 
-export async function matchEntitiesForText(bookId, text, maxEntities = 15) {
+/**
+ * Match entities against raw chapter text using BOTH originalName, new name, and aliases!
+ */
+export async function matchEntitiesForText(bookId, text, maxEntities = 25) {
     if (!text) return [];
     const all = await listEntities(bookId);
-    const matched = [];
+    const alwaysList = [];
+    const keywordMatched = [];
+
     for (const ent of all) {
         if (ent.alwaysInject) {
-            matched.push(ent);
+            alwaysList.push(ent);
             continue;
         }
-        const keywords = [ent.name, ...(ent.aliases || '').split(/[,，、;；\s]+/)]
+        const keywords = [
+            ent.originalName || '',
+            ent.name || '',
+            ...(ent.aliases || '').split(/[,，、;；\s]+/),
+        ]
             .map((k) => k.trim())
             .filter((k) => k.length >= 1);
 
         if (keywords.some((k) => text.includes(k))) {
-            matched.push(ent);
+            keywordMatched.push(ent);
         }
-        if (matched.length >= maxEntities) break;
     }
-    return matched;
+
+    const combined = [...alwaysList, ...keywordMatched];
+    return combined.slice(0, maxEntities);
 }

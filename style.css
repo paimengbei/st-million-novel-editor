@@ -1,10 +1,10 @@
-/* style.css - 千万字小说AI改写工坊 (移动端优先响应式样式) */
+/* style.css - 千万字小说AI改写工坊 v0.2.0 (TauriTavern + 移动端优先响应式样式) */
 
 #nf-modal-overlay {
     position: fixed;
     inset: 0;
     z-index: 99990;
-    background: rgba(0, 0, 0, 0.72);
+    background: rgba(0, 0, 0, 0.78);
     backdrop-filter: blur(4px);
     display: flex;
     align-items: center;
@@ -22,29 +22,29 @@
     width: 94vw;
     max-width: 1120px;
     height: 90dvh;
-    max-height: 900px;
+    max-height: 920px;
     background: #171923;
-    background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #171923) 88%, #10121a);
+    background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #171923) 90%, #10121a);
     color: var(--SmartThemeBodyColor, #e2e8f0);
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 14px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
 }
 
-/* Mobile full-screen safe-area layout */
+/* Mobile & TauriTavern safe-area + IME keyboard aware full-screen layout */
 @media (max-width: 768px) {
     .nf-dialog {
         width: 100vw;
-        height: 100dvh;
+        height: var(--tt-base-viewport-height, 100dvh);
         max-width: none;
         max-height: none;
         border-radius: 0;
         border: none;
-        padding-top: env(safe-area-inset-top, 0px);
-        padding-bottom: env(safe-area-inset-bottom, 0px);
+        padding-top: var(--tt-inset-top, env(safe-area-inset-top, 0px));
+        padding-bottom: calc(var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)) + var(--tt-ime-bottom, 0px));
     }
 }
 
@@ -54,7 +54,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 10px 14px;
-    background: rgba(0, 0, 0, 0.32);
+    background: rgba(0, 0, 0, 0.36);
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
     flex-shrink: 0;
     gap: 8px;
@@ -63,8 +63,8 @@
 .nf-header-title {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 15px;
+    gap: 7px;
+    font-size: 14px;
     font-weight: 700;
     white-space: nowrap;
     overflow: hidden;
@@ -75,8 +75,17 @@
     font-size: 11px;
     padding: 2px 6px;
     border-radius: 6px;
-    background: rgba(99, 102, 241, 0.25);
-    color: #a5b4fc;
+    background: rgba(99, 102, 241, 0.28);
+    color: #c7d2fe;
+    font-weight: 600;
+}
+
+.nf-badge-tt {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(16, 185, 129, 0.24);
+    color: #6ee7b7;
     font-weight: 600;
 }
 
@@ -87,11 +96,11 @@
     flex-shrink: 0;
 }
 
-/* Tabs */
+/* 5-Column Mobile-First Tabs */
 .nf-tabs {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    background: rgba(0, 0, 0, 0.22);
+    grid-template-columns: repeat(5, 1fr);
+    background: rgba(0, 0, 0, 0.26);
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
     flex-shrink: 0;
 }
@@ -100,8 +109,8 @@
     background: transparent;
     border: none;
     color: rgba(255, 255, 255, 0.65);
-    padding: 10px 4px;
-    font-size: 13px;
+    padding: 9px 2px;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     border-bottom: 2px solid transparent;
@@ -110,19 +119,20 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
+    white-space: nowrap;
 }
 
 .nf-tab-btn.active {
     color: #fff;
     border-bottom-color: #818cf8;
-    background: rgba(129, 140, 248, 0.12);
+    background: rgba(129, 140, 248, 0.15);
 }
 
-@media (max-width: 480px) {
+@media (max-width: 560px) {
     .nf-tab-btn {
-        font-size: 12px;
+        font-size: 11px;
         flex-direction: column;
-        gap: 2px;
+        gap: 3px;
         padding: 7px 2px;
     }
 }
@@ -132,7 +142,7 @@
     flex: 1;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 12px 14px;
+    padding: 12px 13px;
     box-sizing: border-box;
 }
 
@@ -150,11 +160,16 @@
 .nf-card {
     background: rgba(255, 255, 255, 0.045);
     border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 10px;
+    border-radius: 11px;
     padding: 12px;
     display: flex;
     flex-direction: column;
     gap: 10px;
+}
+
+.nf-card-director {
+    background: linear-gradient(180deg, rgba(99, 102, 241, 0.12), rgba(255, 255, 255, 0.035));
+    border-color: rgba(129, 140, 248, 0.35);
 }
 
 .nf-card-title {
@@ -165,6 +180,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    flex-wrap: wrap;
 }
 
 /* Form controls */
@@ -191,7 +207,7 @@
 
 .nf-field > label {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.76);
+    color: rgba(255, 255, 255, 0.78);
     font-weight: 500;
 }
 
@@ -216,8 +232,8 @@
     box-sizing: border-box;
     padding: 11px 14px;
     border-radius: 10px;
-    border: 1.5px dashed rgba(129, 140, 248, 0.75);
-    background: rgba(99, 102, 241, 0.14);
+    border: 1.5px dashed rgba(129, 140, 248, 0.78);
+    background: rgba(99, 102, 241, 0.15);
     color: #e0e7ff !important;
     font-size: 13px !important;
     font-weight: 600 !important;
@@ -230,13 +246,13 @@
 }
 
 .nf-file-picker:active {
-    background: rgba(99, 102, 241, 0.28);
+    background: rgba(99, 102, 241, 0.3);
 }
 
 .nf-file-picker.has-file {
     border-style: solid;
     border-color: rgba(16, 185, 129, 0.85);
-    background: rgba(16, 185, 129, 0.16);
+    background: rgba(16, 185, 129, 0.18);
     color: #d1fae5 !important;
 }
 
@@ -284,16 +300,6 @@
     text-overflow: ellipsis;
 }
 
-@media (max-width: 600px) {
-    .nf-row > .nf-field {
-        min-width: 100% !important;
-        max-width: none !important;
-    }
-    .nf-btn-full-mobile {
-        width: 100%;
-    }
-}
-
 .nf-input:focus,
 .nf-select:focus,
 .nf-textarea:focus {
@@ -306,10 +312,46 @@
 }
 
 .nf-editor-textarea {
-    min-height: 260px;
+    min-height: 240px;
     font-size: 14px;
     line-height: 1.75;
     white-space: pre-wrap;
+}
+
+@media (max-width: 600px) {
+    .nf-row > .nf-field {
+        min-width: 100% !important;
+        max-width: none !important;
+    }
+    .nf-row.nf-row-2col > .nf-field {
+        min-width: calc(50% - 4px) !important;
+        max-width: calc(50% - 4px) !important;
+    }
+    .nf-btn-full-mobile {
+        width: 100%;
+    }
+}
+
+/* Quick Idea Chips */
+.nf-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.nf-chip {
+    background: rgba(99, 102, 241, 0.16);
+    border: 1px solid rgba(129, 140, 248, 0.35);
+    color: #c7d2fe;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.nf-chip:active {
+    background: rgba(99, 102, 241, 0.35);
 }
 
 /* Buttons */
@@ -319,7 +361,7 @@
     border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 8px;
     padding: 8px 12px;
-    min-height: 36px;
+    min-height: 38px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -366,7 +408,7 @@
 
 .nf-btn-sm {
     padding: 5px 9px;
-    min-height: 30px;
+    min-height: 32px;
     font-size: 12px;
 }
 
@@ -374,13 +416,13 @@
 .nf-stats-bar {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.78);
+    color: rgba(255, 255, 255, 0.8);
 }
 
 .nf-stat-pill {
-    background: rgba(0, 0, 0, 0.28);
+    background: rgba(0, 0, 0, 0.3);
     padding: 4px 9px;
     border-radius: 20px;
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -397,13 +439,25 @@
 .nf-tag-edited { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
 .nf-tag-draft { background: rgba(245, 158, 11, 0.24); color: #fcd34d; }
 .nf-tag-summary { background: rgba(99, 102, 241, 0.24); color: #a5b4fc; }
+.nf-tag-map { background: rgba(236, 72, 153, 0.24); color: #f9a8d4; }
+
+/* Checkpoint Banner */
+.nf-resume-banner {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(99, 102, 241, 0.18));
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
 
 /* Chapter list */
 .nf-chapter-list {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    max-height: 340px;
+    max-height: 320px;
     overflow-y: auto;
 }
 
@@ -413,7 +467,7 @@
     justify-content: space-between;
     gap: 8px;
     padding: 9px 10px;
-    background: rgba(0, 0, 0, 0.24);
+    background: rgba(0, 0, 0, 0.26);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 8px;
     cursor: pointer;
@@ -450,7 +504,6 @@
     flex-wrap: wrap;
 }
 
-/* Search results */
 .nf-search-snippet {
     font-size: 12px;
     color: rgba(255, 255, 255, 0.72);
@@ -462,7 +515,7 @@
 /* Progress bar */
 .nf-progress-wrap {
     width: 100%;
-    height: 8px;
+    height: 9px;
     background: rgba(255, 255, 255, 0.1);
     border-radius: 99px;
     overflow: hidden;
@@ -472,7 +525,7 @@
     height: 100%;
     width: 0%;
     background: linear-gradient(90deg, #6366f1, #10b981);
-    transition: width 0.2s ease;
+    transition: width 0.25s ease;
 }
 
 /* Diff View */
@@ -482,13 +535,13 @@
     gap: 10px;
     font-size: 12px;
     padding: 6px 10px;
-    background: rgba(0, 0, 0, 0.25);
+    background: rgba(0, 0, 0, 0.28);
     border-radius: 8px;
     margin-bottom: 8px;
 }
 
 .nf-diff-body {
-    background: rgba(0, 0, 0, 0.32);
+    background: rgba(0, 0, 0, 0.34);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 8px;
     padding: 12px;
@@ -520,12 +573,12 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    max-height: 300px;
+    max-height: 320px;
     overflow-y: auto;
 }
 
 .nf-entity-item {
-    background: rgba(0, 0, 0, 0.26);
+    background: rgba(0, 0, 0, 0.28);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 8px;
     padding: 9px 10px;
@@ -534,18 +587,20 @@
     gap: 4px;
 }
 
-/* Batch log */
+/* Log box */
 .nf-log-box {
-    background: rgba(0, 0, 0, 0.42);
+    background: rgba(0, 0, 0, 0.45);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 8px;
     padding: 8px 10px;
     font-size: 12px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    max-height: 180px;
+    max-height: 200px;
     overflow-y: auto;
     color: #cbd5e1;
     line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 /* Checkbox row */
@@ -553,26 +608,28 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: 12.5px;
     cursor: pointer;
     user-select: none;
+    line-height: 1.4;
 }
 
 .nf-check input[type="checkbox"] {
     width: 16px;
     height: 16px;
     accent-color: #6366f1;
+    flex-shrink: 0;
 }
 
 .nf-hint {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.62);
+    color: rgba(255, 255, 255, 0.65);
     line-height: 1.5;
 }
 
 .nf-tip-box {
-    background: rgba(99, 102, 241, 0.13);
-    border: 1px solid rgba(99, 102, 241, 0.35);
+    background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.38);
     border-radius: 8px;
     padding: 9px 11px;
     font-size: 12px;
@@ -580,20 +637,30 @@
     color: #e0e7ff;
 }
 
-/* Floating mini batch status pill (mobile friendly!) */
+.nf-warn-box {
+    background: rgba(245, 158, 11, 0.13);
+    border: 1px solid rgba(245, 158, 11, 0.38);
+    border-radius: 8px;
+    padding: 9px 11px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #fef3c7;
+}
+
+/* Floating mini batch status pill */
 #nf-floating-pill {
     position: fixed;
     right: 14px;
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(74px + var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
     z-index: 99985;
     background: linear-gradient(135deg, rgba(49, 46, 129, 0.96), rgba(30, 27, 75, 0.96));
     color: #fff;
-    border: 1px solid rgba(129, 140, 248, 0.6);
+    border: 1px solid rgba(129, 140, 248, 0.65);
     border-radius: 999px;
     padding: 8px 14px;
     font-size: 12px;
     font-weight: 600;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -618,7 +685,6 @@
     100% { opacity: 1; transform: scale(1); }
 }
 
-/* High-priority requirement highlight */
 .nf-priority-box {
     border-color: rgba(245, 158, 11, 0.55) !important;
     background: rgba(245, 158, 11, 0.08) !important;
