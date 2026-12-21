@@ -1,0 +1,12 @@
+{
+    "display_name": "千万字小说AI改写工坊 (NovelForge)",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "NovelForge",
+    "version": "0.1.0",
+    "homePage": "https://github.com/paimengbei/st-million-novel-editor",
+    "auto_update": true
+}
