@@ -226,13 +226,13 @@ function buildModalHtml() {
                 <div class="nf-header-title">
                     <i class="fa-solid fa-book-open-reader" style="color:#818cf8;"></i>
                     <span>千万字小说AI改写工坊</span>
-                    <span class="nf-badge-ver">v0.1</span>
+                    <span class="nf-badge-ver">v0.1.1</span>
                 </div>
                 <div class="nf-header-actions">
-                    <button id="nf-minimize-btn" class="nf-btn nf-btn-sm" title="最小化（后台队列继续运行）">
-                        <i class="fa-solid fa-window-minimize"></i>
+                    <button type="button" id="nf-minimize-btn" class="nf-btn nf-icon-btn" title="最小化（后台队列继续运行）">
+                        <i class="fa-solid fa-minus"></i>
                     </button>
-                    <button id="nf-close-btn" class="nf-btn nf-btn-sm nf-btn-danger" title="关闭面板">
+                    <button type="button" id="nf-close-btn" class="nf-btn nf-icon-btn nf-btn-danger" title="关闭面板">
                         <i class="fa-solid fa-xmark"></i>
                     </button>
                 </div>
@@ -252,17 +252,21 @@ function buildModalHtml() {
                         <div class="nf-card-title">
                             <span>📥 导入千万字小说（TXT 本地分库，不卡酒馆）</span>
                         </div>
-                        <div class="nf-row">
+                        <div class="nf-field" style="width:100%;">
+                            <label>第一步：选择 TXT 小说文件（支持 1000 万字+）</label>
+                            <input type="file" id="nf-file-input" class="nf-file-input-hidden" />
+                            <label for="nf-file-input" id="nf-file-picker-btn" class="nf-file-picker">
+                                <i class="fa-solid fa-folder-open"></i>
+                                <span id="nf-file-picker-text">点击这里选择手机/电脑里的 TXT 文件</span>
+                            </label>
+                        </div>
+                        <div class="nf-row nf-import-opts-row">
                             <div class="nf-field">
-                                <label>选择 TXT 文件（支持 1000万字+）</label>
-                                <input type="file" id="nf-file-input" class="nf-input" accept=".txt,text/plain" />
-                            </div>
-                            <div class="nf-field" style="max-width:160px;">
                                 <label>文件编码</label>
                                 <select id="nf-encoding-select" class="nf-select">
-                                    <option value="auto">自动识别 (UTF8/GBK)</option>
+                                    <option value="auto">自动识别 (UTF8 / GBK)</option>
                                     <option value="utf-8">强制 UTF-8</option>
-                                    <option value="gb18030">强制 GBK/GB18030</option>
+                                    <option value="gb18030">强制 GBK / GB18030</option>
                                 </select>
                             </div>
                             <div class="nf-field">
@@ -287,8 +291,8 @@ function buildModalHtml() {
                             </div>
                         </div>
                         <div class="nf-row">
-                            <button id="nf-import-btn" class="nf-btn nf-btn-primary">
-                                <i class="fa-solid fa-file-import"></i> 开始解析并存入本地数据库
+                            <button type="button" id="nf-import-btn" class="nf-btn nf-btn-primary nf-btn-full-mobile">
+                                <i class="fa-solid fa-file-import"></i> 第二步：开始解析并存入本地数据库
                             </button>
                             <span id="nf-import-status" class="nf-hint"></span>
                         </div>
@@ -977,13 +981,36 @@ function saveSettingsFromUI() {
     notify('配置已保存', 'success');
 }
 
+function updateSelectedFileUI(file) {
+    const btn = document.getElementById('nf-file-picker-btn');
+    const txt = document.getElementById('nf-file-picker-text');
+    if (!btn || !txt) return;
+    if (!file) {
+        btn.classList.remove('has-file');
+        txt.textContent = '点击这里选择手机/电脑里的 TXT 文件';
+        return;
+    }
+    const mb = (file.size / 1024 / 1024).toFixed(2);
+    btn.classList.add('has-file');
+    txt.textContent = `已选择：${file.name}（${mb} MB）`;
+    if (!/\.txt$/i.test(file.name)) {
+        notify('注意：所选文件不是 .txt 后缀，解析时将尝试按纯文本读取', 'warning');
+    }
+}
+
 // ==================== Core Actions ====================
 
 async function handleImportTxt() {
     const fileInput = document.getElementById('nf-file-input');
     const file = fileInput.files?.[0];
     if (!file) {
-        notify('请先选择一个 TXT 小说文件', 'warning');
+        notify('请先点击上方虚线框选择 TXT 小说文件', 'warning');
+        const picker = document.getElementById('nf-file-picker-btn');
+        if (picker) {
+            picker.classList.remove('nf-picker-shake');
+            void picker.offsetWidth;
+            picker.classList.add('nf-picker-shake');
+        }
         return;
     }
 
@@ -1039,6 +1066,7 @@ async function handleImportTxt() {
         statusEl.textContent = `✅ 导入完成：《${bookTitle}》（${chapters.length} 章，${formatNumber(totalChars)} 字）`;
         notify(`成功导入《${bookTitle}》，共 ${chapters.length} 章！`, 'success');
         fileInput.value = '';
+        updateSelectedFileUI(null);
         await refreshBooksList(bookId);
     } catch (err) {
         console.error('[NovelForge] Import failed:', err);
@@ -1557,6 +1585,10 @@ function bindEvents() {
     });
 
     // Library actions
+    document.getElementById('nf-file-input').addEventListener('change', (e) => {
+        const file = e.target.files?.[0] || null;
+        updateSelectedFileUI(file);
+    });
     document.getElementById('nf-import-btn').addEventListener('click', handleImportTxt);
     document.getElementById('nf-book-select').addEventListener('change', (e) => selectBook(e.target.value));
     document.getElementById('nf-export-book-btn').addEventListener('click', handleExportBook);
@@ -2041,7 +2073,7 @@ function init() {
         });
     }
 
-    console.log('[NovelForge] 千万字小说AI改写工坊 v0.1.0 已加载');
+    console.log('[NovelForge] 千万字小说AI改写工坊 v0.1.1 已加载');
 }
 
 if (document.readyState === 'loading') {
